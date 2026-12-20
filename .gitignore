@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+Frontend/node_modules/
+
+# Build outputs
+dist/
+Frontend/dist/
+/.amplify/
+.next/
+
+# Amplify Gen 3 local secrets and state
+.secrets/
+/amplify.local.json
+
+# Env files
+.env
+.env.*
+
+# Legacy / local python venv & editor files
+venv/
+docs/
+.vscode/
+__pycache__/
+*.pyc
+.DS_Store

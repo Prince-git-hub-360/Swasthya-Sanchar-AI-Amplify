@@ -1,0 +1,26 @@
+{
+  "name": "swasthya-sanchar-ai-amplify",
+  "env": {
+    "production": {},
+    "preview": {}
+  },
+  "deploy": {
+    "install": "npm ci && npm --prefix Frontend ci",
+    "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint dist/index.js --route /api --static-dir Frontend/dist",
+    "output_directory": ".amplify"
+  },
+  "spa_fallback": "/index.html",
+  "backend": {
+    "auth": {
+      "appName": "Swasthya Sanchar AI",
+      "emailAndPassword": {
+        "enabled": true
+      },
+      "plugins": {
+        "emailOtp": {
+          "enabled": true
+        }
+      }
+    }
+  }
+}

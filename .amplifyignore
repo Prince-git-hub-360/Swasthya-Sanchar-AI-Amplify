@@ -1,0 +1,9 @@
+venv/
+docs/
+Frontend/node_modules/
+node_modules/
+.git/
+.vscode/
+.amplify/
+.secrets/
+amplify.local.json
