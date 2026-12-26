@@ -433,24 +433,28 @@ export const PrescriptionTranslatorPage = ({ setCurrentView }) => {
       setScanStep(5);
       setScanProgress(100);
 
-      showToast?.(`✓ Prescription translated, saved to Vault & scheduled to Pillbox!`, 'success');
+      if (extractedMeds.length === 0 && ocrData?.vision_error) {
+        showToast?.(ocrData.vision_error, 'warning');
+      } else {
+        showToast?.(`✓ Prescription translated, saved to Vault & scheduled to Pillbox!`, 'success');
 
-      saveToHistory({
-        id: docId,
-        title: file.name,
-        extractedText: extracted,
-        translatedText: finalOutput,
-        medications: extractedMeds,
-        confidence: confidenceVal,
-        text_content: extracted,
-        translated_text: finalOutput,
-        simplified_text: finalOutput,
-        languageCode: convertLang,
-        languageName: selectedLanguage.name,
-        languageNative: selectedLanguage.native,
-        imagePreview: previewUrl,
-        timestamp: new Date().toISOString(),
-      });
+        saveToHistory({
+          id: docId,
+          title: file.name,
+          extractedText: extracted,
+          translatedText: finalOutput,
+          medications: extractedMeds,
+          confidence: confidenceVal,
+          text_content: extracted,
+          translated_text: finalOutput,
+          simplified_text: finalOutput,
+          languageCode: convertLang,
+          languageName: selectedLanguage.name,
+          languageNative: selectedLanguage.native,
+          imagePreview: previewUrl,
+          timestamp: new Date().toISOString(),
+        });
+      }
     } catch (err) {
       clearInterval(progressTimerRef.current);
       console.error('File processing error:', err);

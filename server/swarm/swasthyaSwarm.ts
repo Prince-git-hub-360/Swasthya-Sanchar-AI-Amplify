@@ -244,7 +244,7 @@ async function callGeminiVision(
     });
   }
 
-  const geminiModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  const geminiModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite"];
   let lastError = "Gemini models unavailable";
 
   for (const modelName of geminiModels) {
@@ -256,7 +256,7 @@ async function callGeminiVision(
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          signal: AbortSignal.timeout(25000),
+          signal: AbortSignal.timeout(12000),
           body: JSON.stringify({
             contents: [{ role: "user", parts }],
             generationConfig: {
@@ -324,7 +324,7 @@ async function callGroqVisionOrText(
           "Content-Type": "application/json",
           Authorization: `Bearer ${apiKey}`,
         },
-        signal: AbortSignal.timeout(25000),
+        signal: AbortSignal.timeout(10000),
         body: JSON.stringify({
           model: modelName,
           temperature: 0.1,
@@ -561,6 +561,19 @@ Return ONLY valid JSON:
   if (!parsed) {
     parsed = deterministicVisionFallback(params.prescriptionText || "", langCode);
   }
+
+  if (cascadeErrors.length > 0) {
+    console.warn("[SwasthyaSwarm] Vision cascade notes:", JSON.stringify(cascadeErrors));
+  }
+  console.log(
+    "[SwasthyaSwarm] RxVisionAgent complete:",
+    JSON.stringify({
+      modelId: activeModelId,
+      drugsCount: parsed.drugs?.length ?? 0,
+      hasImage: Boolean(params.imageBytes?.length),
+      imageBytes: params.imageBytes?.length ?? 0,
+    })
+  );
 
   const rawText = parsed.raw_text || params.prescriptionText || "";
 

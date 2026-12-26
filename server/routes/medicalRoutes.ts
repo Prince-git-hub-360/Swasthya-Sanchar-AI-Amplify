@@ -89,27 +89,37 @@ router.post(
     const u = req.appUser!;
     const body = req.body ?? {};
     const file = getUploadedFile(req);
+    const rawBase64 = typeof body.image_base64 === "string" ? body.image_base64.trim() : "";
+    const cleanedBase64 = rawBase64.replace(/^data:[^;]+;base64,/, "");
+    const base64Bytes = cleanedBase64 ? new Uint8Array(Buffer.from(cleanedBase64, "base64")) : undefined;
+    const imageBytes = file ? new Uint8Array(file.buffer) : base64Bytes;
+    const imageMimeType =
+      file?.mimetype ||
+      (typeof body.image_mime_type === "string" && body.image_mime_type.trim()) ||
+      (imageBytes ? "image/jpeg" : undefined);
+
     const rawText = String(body.text_content || body.raw_text || "").trim();
     const targetLang = String(
       req.query.lang || body.target_language || body.language || u.preferred_language || "hi"
     );
 
     let swarmReport: Awaited<ReturnType<typeof runSwasthyaBedrockSwarm>> | null = null;
-    if (file || rawText) {
+    if (imageBytes || rawText) {
       try {
         swarmReport = await runSwasthyaBedrockSwarm({
           prescriptionText: rawText,
-          imageBytes: file ? new Uint8Array(file.buffer) : undefined,
-          imageMimeType: file?.mimetype,
+          imageBytes,
+          imageMimeType,
           targetLanguage: targetLang,
           patientName: `${u.first_name} ${u.last_name}`.trim() || u.username,
         });
       } catch (err) {
+        console.error("[medical-documents] swarm execution failed:", err);
         return res.status(502).json({
           detail:
             err instanceof Error
-              ? `Amazon Bedrock OCR failed: ${err.message}`
-              : "Amazon Bedrock analysis failed.",
+              ? `Cloud Vision OCR failed: ${err.message}`
+              : "Cloud Vision analysis failed.",
         });
       }
     }
@@ -124,9 +134,17 @@ router.post(
 
     // If an image upload yielded 0 medicines and 0 text (e.g. no Vision API key configured yet),
     // return 502 so client-side Tesseract OCR -> /parse-text/ deterministic cascade takes over cleanly.
-    if (file && !rawText && meds.length === 0 && !extractedText) {
+    if (imageBytes && !rawText && meds.length === 0 && !extractedText) {
+      console.error(
+        "[medical-documents] vision produced empty result:",
+        JSON.stringify({
+          model_id: swarmReport?.model_id,
+          audit: swarmReport?.audit_trail,
+          bytes: imageBytes.length,
+        })
+      );
       return res.status(502).json({
-        detail: "Cloud Vision API key unavailable; falling back to client OCR tokenization.",
+        detail: "Cloud Vision API unavailable or unreadable image; falling back to client OCR.",
       });
     }
     const doctorName = String(

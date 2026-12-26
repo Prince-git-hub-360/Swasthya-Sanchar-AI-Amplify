@@ -237,6 +237,7 @@ function buildConversationalSummary(parsed, targetLang = 'hi') {
  * Main Entry Point: Dynamic Prescription Multimodal Vision & Multilingual Intelligence
  */
 export const parseAndTranslatePrescription = async (imageSource, targetLanguage = 'hi') => {
+  let cloudVisionError = '';
   try {
     // 1. Primary: Direct Multimodal Vision API (Gemini Vision + Groq Vision backup)
     if (imageSource instanceof File || imageSource instanceof Blob) {
@@ -268,6 +269,9 @@ export const parseAndTranslatePrescription = async (imageSource, targetLanguage 
         if (visionErr?.status === 401) {
           throw visionErr;
         }
+        cloudVisionError = visionErr?.message
+          ? `Cloud AI (${visionErr.status || 'network'}): ${visionErr.message}`
+          : 'Cloud AI Vision unavailable';
         console.warn('Backend Multimodal Vision error, attempting secondary stream:', visionErr);
       }
     }
@@ -319,11 +323,12 @@ export const parseAndTranslatePrescription = async (imageSource, targetLanguage 
       return {
         raw_text: rawText,
         translated_text: rawText
-          ? `Could not automatically extract structured medicines from handwriting.\n\nExtracted text:\n${rawText}\n\nPlease tap "Edit OCR" or upload a clearer, well-lit photo.`
-          : 'Could not read prescription handwriting. Please tap "Edit OCR" to enter medicines or upload a clearer, well-lit photo.',
+          ? `Could not automatically extract structured medicines from handwriting.\n\n${cloudVisionError ? `${cloudVisionError}\n\n` : ''}Extracted text:\n${rawText}\n\nPlease tap "Edit OCR" or upload a clearer, well-lit photo.`
+          : `Could not read prescription handwriting.${cloudVisionError ? ` (${cloudVisionError})` : ''} Please tap "Edit OCR" to enter medicines or upload a clearer, well-lit photo.`,
         simplified_text: '',
         medications: [],
         confidence: 0,
+        vision_error: cloudVisionError || 'Handwriting could not be structured automatically.',
         clinicName: parsed.clinicName,
         doctorName: parsed.doctorName,
         patientName: parsed.patientName,
