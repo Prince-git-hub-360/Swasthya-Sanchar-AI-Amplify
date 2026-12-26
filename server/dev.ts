@@ -1,7 +1,10 @@
+import dns from "node:dns";
 import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import app from "./app.js";
+
+dns.setDefaultResultOrder("ipv4first");
 
 for (const envFile of [".env", ".env.local"]) {
   const fullPath = path.resolve(process.cwd(), envFile);

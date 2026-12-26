@@ -1,6 +1,9 @@
 import crypto from "node:crypto";
+import dns from "node:dns";
 import { generateText, type ModelMessage } from "ai";
 import { getBedrockModel } from "../ai.js";
+
+dns.setDefaultResultOrder("ipv4first");
 
 export const LANGUAGE_NAMES: Record<string, string> = {
   en: "English",
@@ -241,41 +244,47 @@ async function callGeminiVision(
     });
   }
 
-  for (const modelName of ["gemini-2.5-flash", "gemini-2.0-flash"]) {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(
-        apiKey
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ role: "user", parts }],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 2048,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
+  const geminiModels = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-flash-latest"];
+  let lastError = "Gemini models unavailable";
 
-    if (!res.ok) {
-      const errText = await res.text();
-      if (modelName === "gemini-2.0-flash") {
-        throw new Error(`Gemini HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  for (const modelName of geminiModels) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(
+          apiKey
+        )}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify({
+            contents: [{ role: "user", parts }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 4096,
+              responseMimeType: "application/json",
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        const errText = await res.text();
+        lastError = `Gemini ${modelName} HTTP ${res.status}: ${errText.slice(0, 200)}`;
+        continue;
       }
-      continue;
+
+      const payload = (await res.json()) as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+      };
+      const rawOut = payload.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      return { json: parseJsonObject(rawOut), modelId: `gemini/${modelName}` };
+    } catch (err) {
+      lastError = err instanceof Error ? `${modelName}: ${err.message}` : `${modelName} failed`;
     }
-
-    const payload = (await res.json()) as {
-      candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
-    };
-    const rawOut = payload.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    return { json: parseJsonObject(rawOut), modelId: `gemini/${modelName}` };
   }
 
-  throw new Error("Gemini models unavailable");
+  throw new Error(lastError);
 }
 
 async function callGroqVisionOrText(
@@ -288,13 +297,13 @@ async function callGroqVisionOrText(
   if (!apiKey) throw new Error("GROQ_API_KEY not configured");
 
   const hasImage = Boolean(imageBytes && imageBytes.length > 0);
-  const modelName = hasImage
-    ? "meta-llama/llama-4-scout-17b-16e-instruct"
-    : "llama-3.3-70b-versatile";
+  const candidateModels = hasImage
+    ? ["qwen/qwen3.8-27b"]
+    : ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"];
 
   const userContent = hasImage
     ? [
-        { type: "text", text: userText },
+        { type: "text", text: `${prompt}\n\n${userText}` },
         {
           type: "image_url",
           image_url: {
@@ -306,34 +315,45 @@ async function callGroqVisionOrText(
       ]
     : userText;
 
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model: modelName,
-      temperature: 0.1,
-      max_tokens: 2048,
-      response_format: { type: "json_object" },
-      messages: [
-        { role: "system", content: prompt },
-        { role: "user", content: userContent },
-      ],
-    }),
-  });
+  let lastError = "Groq models unavailable";
+  for (const modelName of candidateModels) {
+    try {
+      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+        },
+        signal: AbortSignal.timeout(25000),
+        body: JSON.stringify({
+          model: modelName,
+          temperature: 0.1,
+          max_tokens: 4096,
+          response_format: { type: "json_object" },
+          messages: [
+            ...(hasImage ? [] : [{ role: "system", content: prompt }]),
+            { role: "user", content: userContent },
+          ],
+        }),
+      });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Groq HTTP ${res.status}: ${errText.slice(0, 200)}`);
+      if (!res.ok) {
+        const errText = await res.text();
+        lastError = `Groq ${modelName} HTTP ${res.status}: ${errText.slice(0, 200)}`;
+        continue;
+      }
+
+      const payload = (await res.json()) as {
+        choices?: Array<{ message?: { content?: string } }>;
+      };
+      const rawOut = payload.choices?.[0]?.message?.content || "";
+      return { json: parseJsonObject(rawOut), modelId: `groq/${modelName}` };
+    } catch (err) {
+      lastError = err instanceof Error ? `${modelName}: ${err.message}` : `${modelName} failed`;
+    }
   }
 
-  const payload = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
-  };
-  const rawOut = payload.choices?.[0]?.message?.content || "";
-  return { json: parseJsonObject(rawOut), modelId: `groq/${modelName}` };
+  throw new Error(lastError);
 }
 
 export async function generateClinicalText(params: {
@@ -380,8 +400,9 @@ export async function generateClinicalText(params: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${process.env.GROQ_API_KEY}`,
         },
+        signal: AbortSignal.timeout(20000),
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: "openai/gpt-oss-120b",
           temperature: 0.2,
           max_tokens: params.maxOutputTokens ?? 700,
           messages: [
@@ -395,7 +416,7 @@ export async function generateClinicalText(params: {
           choices?: Array<{ message?: { content?: string } }>;
         };
         const txt = data.choices?.[0]?.message?.content;
-        if (txt) return { text: txt, modelId: "groq/llama-3.3-70b-versatile" };
+        if (txt) return { text: txt, modelId: "groq/openai/gpt-oss-120b" };
       }
     } catch {
       // fall through

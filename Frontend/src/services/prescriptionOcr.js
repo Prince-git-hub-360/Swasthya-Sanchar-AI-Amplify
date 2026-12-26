@@ -77,16 +77,17 @@ function parseRawLinesDynamically(rawText) {
     // Filter out hospital/clinic header noise, doctor titles, address, and contact details
     const isHeaderNoise = /(?:clinic|hospital|centre|center|institute|dr\.|doctor|patient|phc|store|pharmacy|road|street|nagar|colony|pin|tel|mob|phone|email|timing|consultation|opd|rx\b|reg\b|date\b)/i.test(line);
 
-    // Medication line detection (must have medicine prefix or valid dosage/strength AND not be header noise)
-    const isMedLine = !isHeaderNoise && (
-      MED_PREFIX_REGEX.test(line) ||
-      DOSAGE_PATTERN_REGEX.test(line) ||
-      STRENGTH_REGEX.test(line)
+    // Medication line detection (must have medicine prefix or valid dosage/strength AND not be header noise or Tesseract gibberish)
+    const cleanCandidate = line.replace(/^\d+[\.\)]\s*/, '').trim();
+    const hasRealWord = /[a-zA-Z]{4,}/.test(cleanCandidate);
+    const isMedLine = !isHeaderNoise && hasRealWord && (
+      MED_PREFIX_REGEX.test(cleanCandidate) ||
+      (DOSAGE_PATTERN_REGEX.test(cleanCandidate) && /[a-zA-Z]{5,}/.test(cleanCandidate)) ||
+      STRENGTH_REGEX.test(cleanCandidate)
     );
 
-    if (isMedLine && line.length > 3) {
-      // Clean medication name
-      let cleanName = line.replace(/^\d+[\.\)]\s*/, '').trim();
+    if (isMedLine && cleanCandidate.length > 4) {
+      let cleanName = cleanCandidate;
       const strengthMatch = cleanName.match(STRENGTH_REGEX);
       const dosageMatch = cleanName.match(DOSAGE_PATTERN_REGEX);
 
@@ -264,6 +265,9 @@ export const parseAndTranslatePrescription = async (imageSource, targetLanguage 
           };
         }
       } catch (visionErr) {
+        if (visionErr?.status === 401) {
+          throw visionErr;
+        }
         console.warn('Backend Multimodal Vision error, attempting secondary stream:', visionErr);
       }
     }
@@ -309,8 +313,24 @@ export const parseAndTranslatePrescription = async (imageSource, targetLanguage 
       }
     }
 
-    // 4. Dynamic NLP fallback parser
-    const parsed = parseRawLinesDynamically(rawText || 'Prescription Document');
+    // 4. Dynamic NLP fallback parser (only build template if medications or real text were found)
+    const parsed = parseRawLinesDynamically(rawText || '');
+    if (parsed.medications.length === 0) {
+      return {
+        raw_text: rawText,
+        translated_text: rawText
+          ? `Could not automatically extract structured medicines from handwriting.\n\nExtracted text:\n${rawText}\n\nPlease tap "Edit OCR" or upload a clearer, well-lit photo.`
+          : 'Could not read prescription handwriting. Please tap "Edit OCR" to enter medicines or upload a clearer, well-lit photo.',
+        simplified_text: '',
+        medications: [],
+        confidence: 0,
+        clinicName: parsed.clinicName,
+        doctorName: parsed.doctorName,
+        patientName: parsed.patientName,
+        diagnosis: parsed.diagnosisFound || '',
+      };
+    }
+
     const conversationalText = buildConversationalSummary(parsed, targetLanguage);
 
     return {
