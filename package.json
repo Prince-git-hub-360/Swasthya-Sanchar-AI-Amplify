@@ -23,8 +23,7 @@
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^2.0.0",
-    "pg": "^8.16.0",
-    "swasthya-sanchar-amplify": "file:../swasthya-sanchar-amplify"
+    "pg": "^8.16.0"
   },
   "devDependencies": {
     "@aws-amplifygen3/adapter-nodejs": "^1.0.0",
